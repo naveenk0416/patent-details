@@ -1,0 +1,6 @@
+{
+  "name": "Drug Patent Research",
+  "description": "Pharmaceutical patent landscape intelligence across USPTO, FDA Orange Book, EPO, WIPO/PCT, and the Indian Patent Office.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
