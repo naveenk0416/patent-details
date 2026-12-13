@@ -8,8 +8,8 @@ import type {
 import { detectQueryType } from '../utils/patentUtils';
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const DRUG_CACHE_PREFIX = 'dpr:v3:drug:';
-const PATENT_CACHE_PREFIX = 'dpr:v2:patent:';
+const DRUG_CACHE_PREFIX = 'dpr:v4:drug:';
+const PATENT_CACHE_PREFIX = 'dpr:v3:patent:';
 
 function normalizeKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');

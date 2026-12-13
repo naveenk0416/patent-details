@@ -26,12 +26,32 @@ export interface PatentSummary {
   expiryDate: string | null;
   status: PatentStatus;
   confidence: ConfidenceLevel;
+  accuracyScore?: number | null;
 }
 
 export interface DrugExclusivity {
   code: string;
   meaning: string;
   expiry: string | null;
+}
+
+export interface DrugProcessRoute {
+  title: string;
+  kind: 'synthesis' | 'salt-or-polymorph' | 'formulation' | 'other';
+  patentNumbers: string[];
+  summary: string;
+  keyStages: string[];
+  accuracyScore: number;
+  confidence: ConfidenceLevel;
+  verificationNote: string;
+}
+
+export interface DrugProcessOverview {
+  summary: string | null;
+  overallAccuracyScore: number;
+  accuracyRationale: string;
+  routes: DrugProcessRoute[];
+  limitations: string[];
 }
 
 export interface DrugResult {
@@ -42,6 +62,9 @@ export interface DrugResult {
   synopsis: string | null;
   ndaNumbers: string[];
   fdaApprovalDate?: string | null;
+  accuracyScore?: number;
+  accuracyRationale?: string | null;
+  processOverview?: DrugProcessOverview | null;
   patents: PatentSummary[];
   exclusivities: DrugExclusivity[];
   notFound: string[];
@@ -79,6 +102,8 @@ export interface PatentExample {
   durations: string[];
   yields: string[];
   confidence: ConfidenceLevel;
+  accuracyScore?: number;
+  verificationNote?: string | null;
 }
 
 export interface PatentFamilyMember {
@@ -98,6 +123,8 @@ export interface PatentDetail extends PatentSummary {
   inventors: string[];
   ndaNumbers?: string[];
   abstract: string | null;
+  accuracyScore?: number;
+  accuracyRationale?: string | null;
   claims: PatentClaim[];
   processClaims: number[];
   examples: PatentExample[];

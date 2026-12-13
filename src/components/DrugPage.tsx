@@ -1,5 +1,18 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowUpDown, ChevronRight, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowUpDown,
+  ChevronRight,
+  FlaskConical,
+  Search,
+} from 'lucide-react';
+import {
+  DRUG_VERIFICATION_ITEMS,
+  loadVerificationState,
+  resetVerificationState,
+  toggleVerificationItem,
+} from '../services/VerificationStore';
 import type { DrugResult, PatentSummary } from '../types/patent';
 import { exportDrugAsCSV, exportDrugAsJSON } from '../utils/exportUtils';
 import {
@@ -11,16 +24,23 @@ import {
   isFutureDate,
 } from '../utils/patentUtils';
 import {
+  AccuracyRatingBar,
   ActionToolbar,
   AiDataBanner,
   ConfidenceIndicator,
   CopyableMono,
   NotFoundNotice,
   StatusLabel,
+  VerificationChecklistPanel,
   VerticalTimeline,
 } from './SharedUI';
 
-type DrugTab = 'patents' | 'exclusivities' | 'timeline' | 'by-country';
+type DrugTab =
+  | 'patents'
+  | 'process-summary'
+  | 'exclusivities'
+  | 'timeline'
+  | 'by-country';
 type SortField = 'number' | 'country' | 'filingDate' | 'expiryDate';
 
 interface DrugPageProps {
@@ -49,6 +69,20 @@ export function DrugPage({
   const [tableQuery, setTableQuery] = useState<string>('');
   const [sortField, setSortField] = useState<SortField>('expiryDate');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() =>
+    loadVerificationState('drug', drug.genericName)
+  );
+
+  useEffect(() => {
+    setCheckedMap(loadVerificationState('drug', drug.genericName));
+  }, [drug.genericName]);
+
+  const verifiedCount = useMemo(
+    () =>
+      DRUG_VERIFICATION_ITEMS.filter((item) => Boolean(checkedMap[item.id]))
+        .length,
+    [checkedMap]
+  );
 
   const distinctCountries = useMemo(
     () => getDistinctCountries(drug.patents),
@@ -66,6 +100,35 @@ export function DrugPage({
   );
 
   const timelineItems = useMemo(() => buildDrugTimeline(drug), [drug]);
+
+  const portfolioAccuracy = useMemo(() => {
+    if (typeof drug.accuracyScore === 'number') return drug.accuracyScore;
+    if (drug.patents.length === 0) return 65;
+    const sum = drug.patents.reduce(
+      (acc, p) =>
+        acc +
+        (typeof p.accuracyScore === 'number'
+          ? p.accuracyScore
+          : p.confidence === 'high'
+            ? 85
+            : p.confidence === 'medium'
+              ? 65
+              : 40),
+      0
+    );
+    return Math.round(sum / drug.patents.length);
+  }, [drug.accuracyScore, drug.patents]);
+
+  const processRelatedPatents = useMemo(
+    () =>
+      drug.patents.filter(
+        (p) =>
+          p.type === 'process' ||
+          p.type === 'salt-or-polymorph' ||
+          p.type === 'composition'
+      ),
+    [drug.patents]
+  );
 
   const filteredPatents = useMemo(() => {
     const q = tableQuery.trim().toLowerCase();
@@ -117,16 +180,48 @@ export function DrugPage({
   };
 
   const handleOpenPatentByNumber = (patentNumber: string) => {
+    const cleanTarget = patentNumber.replace(/[\s,]/g, '').toLowerCase();
     const found = drug.patents.find(
-      (p) => p.number.toLowerCase() === patentNumber.toLowerCase()
+      (p) => p.number.replace(/[\s,]/g, '').toLowerCase() === cleanTarget
     );
     if (found) {
       onSelectPatent(found);
+      return;
     }
+    const inferredCountry = patentNumber.trim().toUpperCase().slice(0, 2);
+    onSelectPatent({
+      number: patentNumber,
+      country: ['US', 'EP', 'WO', 'IN'].includes(inferredCountry)
+        ? inferredCountry
+        : 'US',
+      type: 'process',
+      title: null,
+      filingDate: null,
+      priorityDate: null,
+      grantDate: null,
+      expiryDate: null,
+      status: 'unknown',
+      confidence: 'medium',
+    });
   };
+
+  const handleToggleCheck = (itemId: string) => {
+    setCheckedMap(toggleVerificationItem('drug', drug.genericName, itemId));
+  };
+
+  const handleResetChecks = () => {
+    setCheckedMap(resetVerificationState('drug', drug.genericName));
+  };
+
+  const processRouteCount = drug.processOverview?.routes?.length ?? 0;
 
   const tabs: Array<{ id: DrugTab; label: string; count?: number }> = [
     { id: 'patents', label: 'Patents', count: drug.patents.length },
+    {
+      id: 'process-summary',
+      label: 'Process Summary',
+      count: processRouteCount || processRelatedPatents.length,
+    },
     {
       id: 'exclusivities',
       label: 'Exclusivities',
@@ -238,6 +333,17 @@ export function DrugPage({
             {drug.synopsis ||
               'No clinical or pharmaceutical synopsis was returned for this entry. Click Regenerate to refresh.'}
           </p>
+        </div>
+
+        {/* Calibrated Accuracy Rating & Verification Progress */}
+        <div className="mt-5">
+          <AccuracyRatingBar
+            score={portfolioAccuracy}
+            rationale={drug.accuracyRationale}
+            verifiedCount={verifiedCount}
+            totalChecks={DRUG_VERIFICATION_ITEMS.length}
+            onOpenChecklist={() => setActiveTab('process-summary')}
+          />
         </div>
 
         {/* 4 Stat Tiles */}
@@ -398,7 +504,9 @@ export function DrugPage({
                       </button>
                     </th>
                     <th className="px-4 py-3 whitespace-nowrap">Status</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Confidence</th>
+                    <th className="px-4 py-3 whitespace-nowrap">
+                      Confidence &amp; Accuracy
+                    </th>
                     <th className="px-3 py-3 text-right">
                       <span className="sr-only">Open</span>
                     </th>
@@ -447,7 +555,10 @@ export function DrugPage({
                           <StatusLabel status={patent.status} />
                         </td>
                         <td className="px-4 py-3.5 align-top">
-                          <ConfidenceIndicator level={patent.confidence} />
+                          <ConfidenceIndicator
+                            level={patent.confidence}
+                            accuracyScore={patent.accuracyScore}
+                          />
                         </td>
                         <td className="px-3 py-3.5 align-top text-right">
                           <ChevronRight className="ml-auto h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400" />
@@ -464,6 +575,188 @@ export function DrugPage({
             process-of-preparation examples, claims, family, and official
             verification links.
           </p>
+        </section>
+      )}
+
+      {/* Tab Panel: Process Summary & Verification Checklist */}
+      {activeTab === 'process-summary' && (
+        <section className="space-y-6">
+          {/* Patent-Disclosed Process Overview Card */}
+          <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/90">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Patent-Disclosed Process &amp; Formulation Landscape
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  High-level bibliographic summary of process-of-preparation,
+                  polymorph/salt, and formulation patents disclosed for{' '}
+                  <span className="capitalize">{drug.genericName}</span>.
+                </p>
+              </div>
+              {drug.processOverview && (
+                <ConfidenceIndicator
+                  level={
+                    drug.processOverview.overallAccuracyScore >= 80
+                      ? 'high'
+                      : drug.processOverview.overallAccuracyScore >= 55
+                        ? 'medium'
+                        : 'low'
+                  }
+                  accuracyScore={drug.processOverview.overallAccuracyScore}
+                />
+              )}
+            </div>
+
+            {drug.processOverview?.summary ? (
+              <div className="mt-4 space-y-3">
+                <p className="max-w-4xl text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                  {drug.processOverview.summary}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    Accuracy note:{' '}
+                  </span>
+                  {drug.processOverview.accuracyRationale}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+                <FlaskConical className="h-5 w-5 shrink-0 text-slate-400" />
+                <span>
+                  No high-level process patent overview was returned for this
+                  drug. Click Regenerate or open a specific patent below to
+                  inspect its Procedure of Creation tab.
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Disclosed Routes & Formulation Patent Cards */}
+          {drug.processOverview?.routes &&
+            drug.processOverview.routes.length > 0 && (
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Disclosed Patent Routes &amp; Formulation Disclosures
+                </h3>
+                <div className="space-y-4">
+                  {drug.processOverview.routes.map((route, idx) => (
+                    <article
+                      key={`${route.title}-${idx}`}
+                      className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/90"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+                        <div className="space-y-1">
+                          <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                            {route.title}
+                          </h4>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="capitalize">
+                              {route.kind.replace(/-/g, ' ')} disclosure
+                            </span>
+                            {route.patentNumbers.length > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Patents:</span>
+                                {route.patentNumbers.map((num) => (
+                                  <button
+                                    key={num}
+                                    type="button"
+                                    onClick={() =>
+                                      handleOpenPatentByNumber(num)
+                                    }
+                                    className="font-mono font-medium text-teal-700 underline-offset-4 hover:underline dark:text-teal-400"
+                                  >
+                                    {num}
+                                  </button>
+                                ))}
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <ConfidenceIndicator
+                          level={route.confidence}
+                          accuracyScore={route.accuracyScore}
+                        />
+                      </div>
+
+                      <p className="mt-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                        {route.summary}
+                      </p>
+
+                      {route.keyStages.length > 0 && (
+                        <div className="mt-4">
+                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                            Key Disclosed Stages (from Patent Claims / Abstract)
+                          </p>
+                          <ol className="mt-2 space-y-2">
+                            {route.keyStages.map((stage, stageIdx) => (
+                              <li
+                                key={stageIdx}
+                                className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-300"
+                              >
+                                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-100 font-mono text-[11px] font-semibold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                  {stageIdx + 1}
+                                </span>
+                                <span>{stage}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+
+                      {route.verificationNote && (
+                        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            Verify in patent PDF:{' '}
+                          </span>
+                          {route.verificationNote}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
+
+          {/* Explicit Limitations / Gaps */}
+          {drug.processOverview?.limitations &&
+            drug.processOverview.limitations.length > 0 && (
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1.5">
+                    <p className="font-semibold">
+                      Known Limitations &amp; Why Manual Verification Is
+                      Required
+                    </p>
+                    <ul className="list-disc space-y-1 pl-4">
+                      {drug.processOverview.limitations.map((lim, i) => (
+                        <li key={i} className="leading-relaxed">
+                          {lim}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {/* Interactive Drug Verification Checklist */}
+          <VerificationChecklistPanel
+            title="Drug Portfolio Verification Checklist"
+            subtitle="AI accuracy ratings reflect training-data confidence (< 100%). Use this checklist to track primary-source confirmation against FDA Orange Book, USPTO, EPO, WIPO, and InPASS."
+            items={DRUG_VERIFICATION_ITEMS}
+            checkedMap={checkedMap}
+            onToggle={handleToggleCheck}
+            onReset={handleResetChecks}
+            verifyActionLabel="Browse Patents Table"
+            onVerifyAction={() => setActiveTab('patents')}
+          />
         </section>
       )}
 
@@ -594,7 +887,10 @@ export function DrugPage({
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                          <ConfidenceIndicator level={patent.confidence} />
+                          <ConfidenceIndicator
+                            level={patent.confidence}
+                            accuracyScore={patent.accuracyScore}
+                          />
                           <ChevronRight className="h-4 w-4 text-slate-400" />
                         </div>
                       </button>

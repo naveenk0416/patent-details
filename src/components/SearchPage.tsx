@@ -385,7 +385,7 @@ export function SearchPage({
                       </div>
                     </div>
 
-                    <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-4 dark:border-slate-800">
+                    <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-5 dark:border-slate-800">
                       <div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           Patents Found
@@ -416,6 +416,16 @@ export function SearchPage({
                         </p>
                         <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                           {countries.length}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Est. AI Accuracy
+                        </p>
+                        <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-teal-700 dark:text-teal-400">
+                          {typeof drug.accuracyScore === 'number'
+                            ? `~${drug.accuracyScore}%`
+                            : '—'}
                         </p>
                       </div>
                     </div>

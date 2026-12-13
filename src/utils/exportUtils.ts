@@ -46,10 +46,10 @@ export function exportDrugAsCSV(drug: DrugResult): void {
       'CAS Number',
       'Synopsis',
       'NDA Numbers',
-      'Patent / Exclusivity ID',
+      'Patent / Exclusivity / Route ID',
       'Country / Jurisdiction',
       'Category / Meaning',
-      'Title',
+      'Title / Summary',
       'Priority Date',
       'Filing Date',
       'Grant Date',
@@ -57,6 +57,7 @@ export function exportDrugAsCSV(drug: DrugResult): void {
       'Expiry Date',
       'Status',
       'Confidence',
+      'Estimated Accuracy (%)',
       'Data As Of',
     ]
       .map(escapeCsvCell)
@@ -84,6 +85,36 @@ export function exportDrugAsCSV(drug: DrugResult): void {
         p.expiryDate ?? '',
         p.status,
         p.confidence,
+        typeof p.accuracyScore === 'number' ? p.accuracyScore : '',
+        drug.dataAsOf,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+
+  for (const route of drug.processOverview?.routes ?? []) {
+    lines.push(
+      [
+        'Process Route',
+        drug.genericName,
+        drug.brandNames.join('; '),
+        drug.company ?? '',
+        drug.casNumber ?? '',
+        drug.synopsis ?? '',
+        drug.ndaNumbers.join('; '),
+        route.patentNumbers.join('; '),
+        '',
+        route.kind,
+        `${route.title}: ${route.summary}`,
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        route.confidence,
+        route.accuracyScore,
         drug.dataAsOf,
       ]
         .map(escapeCsvCell)
@@ -112,6 +143,7 @@ export function exportDrugAsCSV(drug: DrugResult): void {
         ex.expiry ?? '',
         '',
         '',
+        typeof drug.accuracyScore === 'number' ? drug.accuracyScore : '',
         drug.dataAsOf,
       ]
         .map(escapeCsvCell)
@@ -142,6 +174,12 @@ export function exportPatentAsCSV(patent: PatentDetail): void {
     ['Patent Number', patent.country, patent.number],
     ['Title', patent.type, patent.title ?? ''],
     ['Status', patent.confidence, patent.status],
+    [
+      'Estimated Accuracy (%)',
+      patent.confidence,
+      typeof patent.accuracyScore === 'number' ? `${patent.accuracyScore}%` : '',
+    ],
+    ['Accuracy Rationale', '', patent.accuracyRationale ?? ''],
     ['Application Number', patent.country, patent.applicationNumber ?? ''],
     ['Family ID', '', patent.familyId ?? ''],
     ['CAS Registry Number', '', patent.casNumber ?? ''],
@@ -183,6 +221,8 @@ export function exportPatentAsCSV(patent: PatentDetail): void {
       ex.durations.length ? `Time: ${ex.durations.join('; ')}` : '',
       ex.yields.length ? `Yield: ${ex.yields.join('; ')}` : '',
       `Confidence: ${ex.confidence}`,
+      typeof ex.accuracyScore === 'number' ? `Est. Accuracy: ${ex.accuracyScore}%` : '',
+      ex.verificationNote ? `Verify: ${ex.verificationNote}` : '',
     ]
       .filter(Boolean)
       .join(' | ');

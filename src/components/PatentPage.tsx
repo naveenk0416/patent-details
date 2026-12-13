@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -8,6 +8,12 @@ import {
   Globe,
   Scale,
 } from 'lucide-react';
+import {
+  PATENT_VERIFICATION_ITEMS,
+  loadVerificationState,
+  resetVerificationState,
+  toggleVerificationItem,
+} from '../services/VerificationStore';
 import type { DrugResult, PatentDetail, PatentSummary } from '../types/patent';
 import { exportPatentAsCSV, exportPatentAsJSON } from '../utils/exportUtils';
 import {
@@ -18,6 +24,7 @@ import {
   formatPatentType,
 } from '../utils/patentUtils';
 import {
+  AccuracyRatingBar,
   ActionToolbar,
   AiDataBanner,
   ConfidenceIndicator,
@@ -25,6 +32,7 @@ import {
   NotFoundNotice,
   ResearchLoadingState,
   StatusLabel,
+  VerificationChecklistPanel,
   VerticalTimeline,
 } from './SharedUI';
 
@@ -79,9 +87,25 @@ export function PatentPage({
   const [activeTab, setActiveTab] = useState<PatentTab>('procedure');
   const [claimFilter, setClaimFilter] = useState<string>('all');
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [showChecklist, setShowChecklist] = useState<boolean>(false);
 
   const effectiveCountry = detail?.country ?? summary?.country ?? '';
   const effectiveNumber = detail?.number ?? patentNumber;
+
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() =>
+    loadVerificationState('patent', effectiveNumber)
+  );
+
+  useEffect(() => {
+    setCheckedMap(loadVerificationState('patent', effectiveNumber));
+  }, [effectiveNumber]);
+
+  const verifiedCount = useMemo(
+    () =>
+      PATENT_VERIFICATION_ITEMS.filter((item) => Boolean(checkedMap[item.id]))
+        .length,
+    [checkedMap]
+  );
 
   // Deterministic app-calculated nominal expiry (filing + 20 years), NEVER from AI
   const nominalExpiry = useMemo(
@@ -116,6 +140,15 @@ export function PatentPage({
     );
   }, [detail, claimFilter]);
 
+  const patentAccuracy = useMemo(() => {
+    if (typeof detail?.accuracyScore === 'number') return detail.accuracyScore;
+    if (typeof summary?.accuracyScore === 'number') return summary.accuracyScore;
+    const conf = detail?.confidence ?? summary?.confidence;
+    if (conf === 'high') return 85;
+    if (conf === 'medium') return 65;
+    return 40;
+  }, [detail, summary]);
+
   // Combine NDA numbers from patent detail and parent drug context (deduplicated)
   const listedNdaNumbers = useMemo(() => {
     const set = new Set<string>();
@@ -138,6 +171,14 @@ export function PatentPage({
     } catch {
       // Clipboard may be unavailable
     }
+  };
+
+  const handleToggleCheck = (itemId: string) => {
+    setCheckedMap(toggleVerificationItem('patent', effectiveNumber, itemId));
+  };
+
+  const handleResetChecks = () => {
+    setCheckedMap(resetVerificationState('patent', effectiveNumber));
   };
 
   const tabs: Array<{ id: PatentTab; label: string; count?: number }> = [
@@ -231,7 +272,10 @@ export function PatentPage({
                   <h1 className="font-mono text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
                     {detail.number}
                   </h1>
-                  <ConfidenceIndicator level={detail.confidence} />
+                  <ConfidenceIndicator
+                    level={detail.confidence}
+                    accuracyScore={patentAccuracy}
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                   <span>{formatCountryName(detail.country)}</span>
@@ -265,6 +309,17 @@ export function PatentPage({
               </p>
             )}
 
+            {/* Accuracy Rating & Verification Progress */}
+            <div className="mt-5">
+              <AccuracyRatingBar
+                score={patentAccuracy}
+                rationale={detail.accuracyRationale}
+                verifiedCount={verifiedCount}
+                totalChecks={PATENT_VERIFICATION_ITEMS.length}
+                onOpenChecklist={() => setShowChecklist((prev) => !prev)}
+              />
+            </div>
+
             {(detail.assignees.length > 0 || detail.inventors.length > 0) && (
               <div className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-2 dark:border-slate-800">
                 <div>
@@ -290,6 +345,20 @@ export function PatentPage({
               </div>
             )}
           </section>
+
+          {/* Collapsible Patent Verification Checklist */}
+          {showChecklist && (
+            <VerificationChecklistPanel
+              title={`Primary-Source Verification Checklist · ${detail.number}`}
+              subtitle="Confirm each item against the official patent document to validate 100% accuracy before relying on claims, dates, or disclosed procedures."
+              items={PATENT_VERIFICATION_ITEMS}
+              checkedMap={checkedMap}
+              onToggle={handleToggleCheck}
+              onReset={handleResetChecks}
+              verifyActionLabel="Open Official Verify Links"
+              onVerifyAction={() => setActiveTab('verify')}
+            />
+          )}
 
           {/* Two Side-by-Side Balanced Cards: Unique Identifiers & Key Dates */}
           <section className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
@@ -539,6 +608,23 @@ export function PatentPage({
           {/* Tab a) Procedure of Creation */}
           {activeTab === 'procedure' && (
             <section className="space-y-8">
+              {/* Process Disclosure Accuracy Note */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300">
+                <p className="max-w-3xl leading-relaxed">
+                  Process summaries below reflect patent-literature disclosures
+                  with calibrated confidence ratings (never guaranteed 100%
+                  without verifying the published patent specification).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('verify')}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-teal-600/40 bg-teal-50 px-3 font-medium text-teal-800 transition-colors hover:bg-teal-100 dark:border-teal-500/40 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/60"
+                >
+                  <span>Verify Full Patent PDF</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
               {/* Process Claims First */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -614,7 +700,10 @@ export function PatentPage({
                               {ex.kind} example
                             </p>
                           </div>
-                          <ConfidenceIndicator level={ex.confidence} />
+                          <ConfidenceIndicator
+                            level={ex.confidence}
+                            accuracyScore={ex.accuracyScore}
+                          />
                         </div>
 
                         {/* Parameter Readouts: Temperature, Duration, Yield */}
@@ -671,11 +760,32 @@ export function PatentPage({
                             ))
                           )}
                         </ol>
+
+                        {ex.verificationNote && (
+                          <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              Verification note:{' '}
+                            </span>
+                            {ex.verificationNote}
+                          </div>
+                        )}
                       </article>
                     ))}
                   </div>
                 )}
               </div>
+
+              {/* Inline Patent Verification Checklist */}
+              <VerificationChecklistPanel
+                title={`Patent Verification Checklist · ${detail.number}`}
+                subtitle="Check off items once confirmed against the official published specification or patent office register."
+                items={PATENT_VERIFICATION_ITEMS}
+                checkedMap={checkedMap}
+                onToggle={handleToggleCheck}
+                onReset={handleResetChecks}
+                verifyActionLabel="Go to Verify Links"
+                onVerifyAction={() => setActiveTab('verify')}
+              />
             </section>
           )}
 

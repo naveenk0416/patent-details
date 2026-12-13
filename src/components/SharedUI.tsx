@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
+  CheckSquare,
   Copy,
   Download,
   Info,
   RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Square,
 } from 'lucide-react';
+import type { ChecklistDefinition } from '../services/VerificationStore';
 import type { ConfidenceLevel, PatentStatus } from '../types/patent';
 import {
   formatPatentStatus,
@@ -37,20 +43,46 @@ export function AiDataBanner({ dataAsOf }: { dataAsOf: string }) {
   );
 }
 
+export function getAccuracyToneClasses(score: number): string {
+  if (score >= 80) {
+    return 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300';
+  }
+  if (score >= 55) {
+    return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-300';
+  }
+  return 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300';
+}
+
 export function ConfidenceIndicator({
   level,
+  accuracyScore,
 }: {
   level: ConfidenceLevel | string;
+  accuracyScore?: number | null;
 }) {
   const normalized = (level || 'low').toLowerCase();
+  const scoreText =
+    typeof accuracyScore === 'number' && Number.isFinite(accuracyScore)
+      ? `${Math.max(0, Math.min(95, Math.round(accuracyScore)))}%`
+      : null;
+
   if (normalized === 'high') {
     return (
       <span
         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-        title="High confidence"
+        title={
+          scoreText
+            ? `High confidence · ~${scoreText} estimated accuracy`
+            : 'High confidence'
+        }
       >
         <span aria-hidden="true">●</span>
         <span>High</span>
+        {scoreText && (
+          <span className="font-mono tabular-nums opacity-85">
+            · {scoreText}
+          </span>
+        )}
       </span>
     );
   }
@@ -58,21 +90,232 @@ export function ConfidenceIndicator({
     return (
       <span
         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-300"
-        title="Medium confidence"
+        title={
+          scoreText
+            ? `Medium confidence · ~${scoreText} estimated accuracy`
+            : 'Medium confidence'
+        }
       >
         <span aria-hidden="true">▲</span>
         <span>Medium</span>
+        {scoreText && (
+          <span className="font-mono tabular-nums opacity-85">
+            · {scoreText}
+          </span>
+        )}
       </span>
     );
   }
   return (
     <span
       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-      title="Low confidence — verify independently"
+      title={
+        scoreText
+          ? `Low confidence · ~${scoreText} estimated accuracy — verify independently`
+          : 'Low confidence — verify independently'
+      }
     >
       <span aria-hidden="true">▼</span>
       <span>Low</span>
+      {scoreText && (
+        <span className="font-mono tabular-nums opacity-85">· {scoreText}</span>
+      )}
     </span>
+  );
+}
+
+export function AccuracyRatingBar({
+  score,
+  rationale,
+  verifiedCount,
+  totalChecks,
+  onOpenChecklist,
+}: {
+  score: number;
+  rationale?: string | null;
+  verifiedCount: number;
+  totalChecks: number;
+  onOpenChecklist?: () => void;
+}) {
+  const clamped = Math.max(0, Math.min(95, Math.round(score)));
+  const allVerified = totalChecks > 0 && verifiedCount === totalChecks;
+  const tone = getAccuracyToneClasses(clamped);
+
+  return (
+    <div className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-950/50">
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+            Estimated AI Accuracy Rate
+          </span>
+          <span
+            className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${tone}`}
+          >
+            ~{clamped}%
+          </span>
+          <span className="text-xs text-slate-400" aria-hidden="true">
+            ·
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+            <ShieldCheck
+              className={`h-3.5 w-3.5 ${
+                allVerified
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-teal-600 dark:text-teal-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="font-mono tabular-nums">
+              {verifiedCount}/{totalChecks}
+            </span>
+            <span>
+              {allVerified
+                ? 'Primary-source checks completed'
+                : 'Primary-source checks verified'}
+            </span>
+          </span>
+        </div>
+        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          {rationale ||
+            'AI-derived patent data cannot be guaranteed 100% accurate without confirmation against live USPTO, EPO, WIPO, or InPASS records.'}
+        </p>
+      </div>
+
+      {onOpenChecklist && (
+        <button
+          type="button"
+          onClick={onOpenChecklist}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-teal-500/60 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-500/60 dark:hover:text-teal-300"
+        >
+          <span>Verification Checklist</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function VerificationChecklistPanel({
+  title,
+  subtitle,
+  items,
+  checkedMap,
+  onToggle,
+  onReset,
+  verifyActionLabel,
+  onVerifyAction,
+}: {
+  title: string;
+  subtitle: string;
+  items: ChecklistDefinition[];
+  checkedMap: Record<string, boolean>;
+  onToggle: (id: string) => void;
+  onReset: () => void;
+  verifyActionLabel?: string;
+  onVerifyAction?: () => void;
+}) {
+  const completed = items.filter((item) => Boolean(checkedMap[item.id])).length;
+  const pct = items.length > 0 ? Math.round((completed / items.length) * 100) : 0;
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/90">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {title}
+            </h3>
+            <span className="font-mono text-xs font-medium tabular-nums text-teal-700 dark:text-teal-400">
+              {completed} / {items.length} verified ({pct}%)
+            </span>
+          </div>
+          <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            {subtitle}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {verifyActionLabel && onVerifyAction && (
+            <button
+              type="button"
+              onClick={onVerifyAction}
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-teal-600/40 bg-teal-50 px-3 text-xs font-medium text-teal-800 transition-colors hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-teal-500/40 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/60"
+            >
+              <span>{verifyActionLabel}</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {completed > 0 && (
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Progress Track */}
+      <div
+        className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label="Primary source verification progress"
+      >
+        <div
+          className="h-full rounded-full bg-teal-600 transition-all duration-200 dark:bg-teal-400"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+
+      {/* Interactive Checklist Rows */}
+      <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800/80">
+        {items.map((item) => {
+          const isChecked = Boolean(checkedMap[item.id]);
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={isChecked}
+                onClick={() => onToggle(item.id)}
+                className="flex min-h-[44px] w-full items-start gap-3 py-3 text-left transition-colors hover:bg-slate-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500 dark:hover:bg-slate-800/40"
+              >
+                {isChecked ? (
+                  <CheckSquare
+                    className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Square
+                    className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm font-medium ${
+                      isChecked
+                        ? 'text-slate-500 line-through dark:text-slate-400'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {item.description}
+                  </p>
+                </div>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -319,7 +562,6 @@ export function VerticalTimeline({
     );
   }
 
-  // Determine exact index where the "Today" marker sits chronologically
   let todayIndex = items.findIndex((item) => item.date > today);
   if (todayIndex === -1) {
     todayIndex = items.length;
@@ -385,14 +627,12 @@ export function VerticalTimeline({
             <div key={item.id}>
               {showTodayBefore && renderTodayMarker()}
               <div className="relative flex flex-col gap-1 pb-5 pl-8 sm:flex-row sm:items-start sm:gap-6 sm:pl-0">
-                {/* Date column on desktop */}
                 <div className="sm:w-28 sm:shrink-0 sm:pt-1 sm:text-right">
                   <span className="font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">
                     {item.date}
                   </span>
                 </div>
 
-                {/* Vertical rail */}
                 <div
                   className={`absolute left-2.5 top-2 bottom-0 w-px sm:left-[7.75rem] ${
                     isLast && todayIndex !== items.length
@@ -404,7 +644,6 @@ export function VerticalTimeline({
                   aria-hidden="true"
                 />
 
-                {/* Milestone node */}
                 <div
                   className={`absolute left-[5px] top-1.5 h-2.5 w-2.5 rounded-full sm:left-[7.45rem] ${
                     item.isFuture
@@ -414,7 +653,6 @@ export function VerticalTimeline({
                   aria-hidden="true"
                 />
 
-                {/* Event card */}
                 <div
                   className={`flex-1 rounded-lg px-4 py-3 sm:ml-6 ${
                     item.isFuture
