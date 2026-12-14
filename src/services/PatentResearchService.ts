@@ -10,6 +10,7 @@ import { detectQueryType } from '../utils/patentUtils';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const DRUG_CACHE_PREFIX = 'dpr:v4:drug:';
 const PATENT_CACHE_PREFIX = 'dpr:v3:patent:';
+const API_BASE_URL = 'https://patent-details.onrender.com';
 
 function normalizeKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -84,7 +85,7 @@ class PatentResearchServiceImpl {
       }
     }
 
-    const response = await fetch('/api/research/drug', {
+    const response = await fetch(`${API_BASE_URL}/api/research/drug`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: trimmed, detectedType }),
@@ -128,7 +129,7 @@ class PatentResearchServiceImpl {
       }
     }
 
-    const response = await fetch('/api/research/patent', {
+    const response = await fetch(`${API_BASE_URL}/api/research/patent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ patentNumber: trimmed, context }),

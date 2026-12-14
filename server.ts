@@ -25,6 +25,17 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    next();
+  });
+
+  app.options('/api/*', (_req, res) => {
+    res.sendStatus(204);
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
